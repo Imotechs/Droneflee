@@ -11,10 +11,10 @@ The environment is built on **gym-pybullet-drones**, with a custom modified RL e
 
 
 ---
-[![Drone training](media/figure2.png)](media/figure2.png)
+[![Drone training](/media/figure2.png)](media/figure2.png)
 
 ## 🎥 Drone Flight Demo (Click to Watch)
-[![Drone Flight]('')](media/RL_circle_rec.mp4)
+[![Drone Flight](/media/RL_circle_rec.mp4)](media/RL_circle_rec.mp4)
 
 
 ```bash
