@@ -17,6 +17,8 @@ The environment is built on **gym-pybullet-drones**, with a custom modified RL e
 [![Drone Flight](/media/RL_circle_rec.mp4)](media/RL_circle_rec.mp4)
 
 
+
+
 ```bash
 train  python .\scripts\trainer.py # make sure you set a task to train [circle, four_points, figure8,goto]
 test src/testing/tester.py 

@@ -9,10 +9,10 @@ class QuadcopterEnv(BaseRLAviary):
 
     metadata = {"render_modes": ["human", "rgb_array", "none"]}
 
-    def __init__(self, task="circle", custom_target=None, render_mode="none",max_steps=8000):
+    def __init__(self, task="hover", custom_target=None, render_mode="none",max_steps=8000):
       
         self.task = task
-        self.custom_target = custom_target
+        self.custom_target = custom_target or [0.0, 1.0, 1.0]
         self.render_mode = render_mode
 
         super().__init__(
@@ -131,22 +131,45 @@ class QuadcopterEnv(BaseRLAviary):
             return [np.array([r * np.cos(a), r * np.sin(a), 1.0]) for a in angles]
 
         if task == "figure8":
-            r = 1.2
-            angles = np.linspace(0, 2 * np.pi, 40)
-            w1 = [np.array([-r * np.cos(a), r * np.sin(a), 1.0]) for a in angles]
-            w2 = [np.array([ r * np.cos(a), r * np.sin(a), 1.0]) for a in angles]
-            return w1 + w2
+            a = 1.2            # “radius” / size of the 8
+            ts = np.linspace(0.0, 2.0 * np.pi, 120, endpoint=False)
 
-        if task == "four_points":
-            return [
-                np.array([0.0, 0.0, 1.0]),
-                np.array([1.0, 1.0, 1.0]),
-                np.array([-1.0, 1.0, 1.0]),
-                np.array([0.0, 0.0, 1.0]),
-            ]
+            waypoints = []
+            for t in ts:
+                x = a * np.sin(t)
+                y = a * np.sin(t) * np.cos(t)
+                z = 1.0
+                waypoints.append(np.array([x, y, z]))
+            return waypoints
+    
+        if task == "waypoints":
+            pts = []
+            for x in np.linspace(-1, 1, 20):
+                pts.append(np.array([x, -1.0, 1.0]))
+
+            for y in np.linspace(-1, 1, 20):
+                pts.append(np.array([1.0, y, 1.0]))
+
+            for x in np.linspace(1, -1, 20):
+                pts.append(np.array([x, 1.0, 1.0]))
+
+            for y in np.linspace(1, -1, 20):
+                pts.append(np.array([-1.0, y, 1.0]))
+
+            return pts
 
         if task == "goto" and self.custom_target is not None:
-            return [np.array([self.custom_target[0], self.custom_target[1], 1.0])]
+            target = np.array([self.custom_target[0], self.custom_target[1], 1.0])
+            start = np.array([0.0, 0.0, 1.0])   # drone's nominal start position
+
+            # Generate 30 smooth points from start → target
+            steps = 30
+            waypoints = []
+            for alpha in np.linspace(0, 1, steps):
+                wp = start * (1 - alpha) + target * alpha
+                waypoints.append(wp)
+
+            return waypoints
 
         # fallback
         return [np.array([1.0, 0.0, 1.0])]

@@ -9,11 +9,11 @@ class QuadcopterEnv(BaseRLAviary):
 
     metadata = {"render_modes": ["human", "rgb_array", "none"]}
 
-    def __init__(self, tasks=None,task='hover',mode='test', custom_target=None, render_mode="none"):
+    def __init__(self, tasks=None,task='hover',mode='test', custom_target=None, render_mode="none",max_steps=20000):
 
         # Supported tasks
         self.tasks = tasks or ["circle", "figure8", "four_points", "goto"]
-        self.custom_target = custom_target
+        self.custom_target = custom_target or [0.0, 1.0, 1.0]
         self.render_mode = render_mode
 
         if mode == 'train':
@@ -42,7 +42,7 @@ class QuadcopterEnv(BaseRLAviary):
         self.observation_space = spaces.Box(
             low=-np.inf,
             high=np.inf,
-            shape=(19,),
+            shape=(16,),
             dtype=np.float32
         )
         self.mode = mode
@@ -57,7 +57,7 @@ class QuadcopterEnv(BaseRLAviary):
         self.phase = "hover"           # "hover" → then task name
         self.hover_steps = 0
         self.HOVER_THRESHOLD = 100     # how long to hover before switching
-        self.max_steps = 2000
+        self.max_steps = max_steps
         self.current_steps = 0
 
         # Waypoints
@@ -99,6 +99,7 @@ class QuadcopterEnv(BaseRLAviary):
         }
 
 
+    # STEP (position → absolute target)
     def step(self, action):
         state = self._getDroneStateVector(0)
         pos = state[0:3]
@@ -122,6 +123,7 @@ class QuadcopterEnv(BaseRLAviary):
         wp = self.waypoints[self.wp_idx]
         rel = wp - pos       # vector toward waypoint
 
+
         target = pos + 0.5 * delta + 0.2 * rel
 
         # smooth altitude toward waypoint z
@@ -133,7 +135,6 @@ class QuadcopterEnv(BaseRLAviary):
         return obs, reward, terminated, truncated, info
 
 
-
     # WAYPOINTS
     def _build_waypoints(self, task):
         if task == "circle":
@@ -142,23 +143,45 @@ class QuadcopterEnv(BaseRLAviary):
             return [np.array([r * np.cos(a), r * np.sin(a), 1.0]) for a in angles]
 
         if task == "figure8":
-            r = 1.2
-            angles = np.linspace(0, 2 * np.pi, 40)
-            w1 = [np.array([-r * np.cos(a), r * np.sin(a), 1.0]) for a in angles]
-            w2 = [np.array([ r * np.cos(a), r * np.sin(a), 1.0]) for a in angles]
-            return w1 + w2
+            a = 1.2            # “radius” / size of the 8
+            ts = np.linspace(0.0, 2.0 * np.pi, 120, endpoint=False)
 
-        if task == "four_points":
-            return [
-                np.array([ 0,  0, 1]),
-                np.array([1,  1, 1]),
-                np.array([-1, 1, 1]),
-                np.array([ 0, 0, 1]),
-               
-            ]
+            waypoints = []
+            for t in ts:
+                x = a * np.sin(t)
+                y = a * np.sin(t) * np.cos(t)
+                z = 1.0
+                waypoints.append(np.array([x, y, z]))
+            return waypoints
+    
+        if task == "waypoints":
+            pts = []
+            for x in np.linspace(-1, 1, 20):
+                pts.append(np.array([x, -1.0, 1.0]))
+
+            for y in np.linspace(-1, 1, 20):
+                pts.append(np.array([1.0, y, 1.0]))
+
+            for x in np.linspace(1, -1, 20):
+                pts.append(np.array([x, 1.0, 1.0]))
+
+            for y in np.linspace(1, -1, 20):
+                pts.append(np.array([-1.0, y, 1.0]))
+
+            return pts
 
         if task == "goto" and self.custom_target is not None:
-            return [np.array([self.custom_target[0], self.custom_target[1], 1.0])]
+            target = np.array([self.custom_target[0], self.custom_target[1], 1.0])
+            start = np.array([0.0, 0.0, 1.0])   # drone's nominal start position
+
+            # Generate 30 smooth points from start → target
+            steps = 30
+            waypoints = []
+            for alpha in np.linspace(0, 1, steps):
+                wp = start * (1 - alpha) + target * alpha
+                waypoints.append(wp)
+
+            return waypoints
 
         # fallback
         return [np.array([1.0, 0.0, 1.0])]
@@ -170,17 +193,12 @@ class QuadcopterEnv(BaseRLAviary):
         pos, vel = s[0:3], s[10:13]
         rpy, ang_vel = s[7:10], s[13:16]
 
-        # protect against out-of-range index
         idx = min(self.wp_idx, len(self.waypoints) - 1)
         wp = self.waypoints[idx]
         rel = wp - pos
 
-        # one-hot task id
-        task_id = np.zeros(len(self.tasks), dtype=np.float32)
-        task_index = self.tasks.index(self.task)
-        task_id[task_index] = 1.0
-
-        return np.concatenate([pos, vel, rpy, ang_vel, rel, task_id]).astype(np.float32)
+        # 15D observations pos,vel,rpy,angular
+        return np.concatenate([pos, vel, rpy, ang_vel, rel, np.array([idx])]).astype(np.float32)
 
 
     # REWARD
@@ -208,6 +226,7 @@ class QuadcopterEnv(BaseRLAviary):
                 self.hover_steps = 0
 
             if self.hover_steps > self.HOVER_THRESHOLD:
+                print("[ENV] Switching phase →", self.task)
                 self.phase = self.task
                 self.prev_dist = np.linalg.norm(pos - self.waypoints[self.wp_idx])
 
@@ -223,17 +242,16 @@ class QuadcopterEnv(BaseRLAviary):
 
         reward = 0.0
 
+        # 1) Distance to waypoint
         reward -= 1.0 * dist
 
         # 2) Altitude and attitude
         reward -= 0.3 * abs(pos[2] - wp[2])
         reward -= 0.1 * (abs(rpy[0]) + abs(rpy[1]))
-
-        # 3) Speed penalty (don’t go crazy fast)
-        speed = np.linalg.norm(vel)
+       
+        speed = np.linalg.norm(vel) # 3) Speed penalty (don’t go crazy fast)
         reward -= 0.05 * speed
 
-        # 4) Progress toward waypoint
         progress = self.prev_dist - dist     # >0 if getting closer
         reward += 10.0 * progress
 
@@ -245,6 +263,7 @@ class QuadcopterEnv(BaseRLAviary):
         alignment = np.dot(vel_dir, wp_dir)   # [-1, 1]
         reward += 3.0 * alignment
 
+        # 6) Anti-stall: far from waypoint but almost not moving
         if speed < 0.03 and dist > 0.4:
             reward -= 2.0
 
@@ -259,11 +278,11 @@ class QuadcopterEnv(BaseRLAviary):
                 next_wp = self.waypoints[self.wp_idx]
                 self.prev_dist = np.linalg.norm(pos - next_wp)
 
-        # 8) Crash
         if pos[2] < 0.05:
             reward -= 10.0
 
         return reward
+
 
     # TERMINATION / TRUNCATION
     def _computeTerminated(self):
@@ -273,7 +292,6 @@ class QuadcopterEnv(BaseRLAviary):
         if z < 0.05:
             return True
 
-        # in task phase: done when last waypoint reached
         if self.phase != "hover" and self.wp_idx >= len(self.waypoints):
             return True
 

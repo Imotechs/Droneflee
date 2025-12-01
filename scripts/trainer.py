@@ -4,7 +4,7 @@ from stable_baselines3.common.env_util import DummyVecEnv
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, root)
 
-from src.envs.focal_env import QuadcopterEnv  
+from src.envs.Drone_env import QuadcopterEnv
 from stable_baselines3.ppo import PPO
 
 from stable_baselines3.common.callbacks import BaseCallback
@@ -107,7 +107,7 @@ def trainer(task, model=None, total_timesteps=500_000):
 
 
 if __name__ == "__main__":
-    task_list = ["circle", "figure8", "four_points", "goto"]
+    task_list = ["circle", "figure8", "waypoints", "goto"]
 
     model = None
     for task in task_list:
